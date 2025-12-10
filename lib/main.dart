@@ -10,7 +10,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'App Store Transition',
+      title: 'Customizable App Store Transition',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
@@ -21,335 +21,398 @@ class MyApp extends StatelessWidget {
   }
 }
 
-// --- DATA MODEL ---
-class CardData {
-  final String title;
-  final String subtitle;
-  final String image;
-  final String description;
-  final Color titleColor;
+// =============================================================================
+//  1. THE REUSABLE TRANSITION WIDGET (Handles Hero and Navigation)
+// =============================================================================
 
-  CardData({
-    required this.title,
-    required this.subtitle,
-    required this.image,
-    required this.description,
-    this.titleColor = Colors.white,
-  });
-}
-
-// --- 1. REUSABLE CARD WIDGET (Use this in your ListView) ---
-class AppStoreCard extends StatelessWidget {
-  final CardData data;
+class AppStoreTransitionCard extends StatelessWidget {
   final String heroTag;
-  final Widget detailPageContent; // The content to show when opened
 
-  const AppStoreCard({
+  /// The widget displayed in the list (Collapsed state)
+  final WidgetBuilder closedBuilder;
+
+  /// The widget displayed in the App Bar when opened (Expanded state)
+  final WidgetBuilder headerBuilder;
+
+  /// The content displayed below the header when opened
+  final WidgetBuilder bodyBuilder;
+
+  /// Height of the expanded header (default: 450)
+  final double expandedHeaderHeight;
+
+  /// The duration before the body content becomes visible after the Hero animation starts.
+  final Duration contentEntranceDuration;
+
+  const AppStoreTransitionCard({
     super.key,
-    required this.data,
     required this.heroTag,
-    required this.detailPageContent,
+    required this.closedBuilder,
+    required this.headerBuilder,
+    required this.bodyBuilder,
+    this.expandedHeaderHeight = 450.0,
+    // New default duration for content entrance (200ms after Hero flight)
+    this.contentEntranceDuration = const Duration(milliseconds: 300),
   });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-      child: GestureDetector(
-        onTap: () {
-          Navigator.of(context).push(
-            PageRouteBuilder(
-              opaque: false, // Key for the "pop up" feel
-              transitionDuration: const Duration(milliseconds: 700),
-              reverseTransitionDuration: const Duration(milliseconds: 600),
-              pageBuilder: (context, animation, secondaryAnimation) {
-                return FadeTransition(
-                  opacity: animation,
-                  child: AppStoreDetailPage(
-                    heroTag: heroTag,
-                    data: data,
-                    content: detailPageContent,
-                  ),
-                );
-              },
-            ),
-          );
-        },
-        child: Hero(
-          tag: heroTag,
-          createRectTween: (begin, end) =>
-              MaterialRectCenterArcTween(begin: begin, end: end),
-          child: _CardDesign(data: data, isExpanded: false),
+    return GestureDetector(
+      onTap: () {
+        Navigator.of(context).push(
+          PageRouteBuilder(
+            opaque: false,
+            transitionDuration: const Duration(milliseconds: 700),
+            // Increased duration for the reverse animation to accommodate the elastic bounce
+            reverseTransitionDuration: const Duration(milliseconds: 1000),
+            pageBuilder: (context, animation, secondaryAnimation) {
+              return FadeTransition(
+                opacity: animation,
+                child: _AppStoreDestinationPage(
+                  heroTag: heroTag,
+                  headerBuilder: headerBuilder,
+                  bodyBuilder: bodyBuilder,
+                  expandedHeaderHeight: expandedHeaderHeight,
+                  contentEntranceDuration: contentEntranceDuration,
+                  // Pass the reverse animation for the elastic effect
+                  reverseAnimation: secondaryAnimation,
+                ),
+              );
+            },
+          ),
+        );
+      },
+      child: Hero(
+        tag: heroTag,
+        createRectTween: (begin, end) =>
+            MaterialRectCenterArcTween(begin: begin, end: end),
+        child: Material(
+          type: MaterialType.transparency,
+          child: closedBuilder(context),
         ),
       ),
     );
   }
 }
 
-// --- 2. REUSABLE DETAIL PAGE (The Destination) ---
-class AppStoreDetailPage extends StatefulWidget {
-  final String heroTag;
-  final CardData data;
-  final Widget content;
+// =============================================================================
+//  2. THE DESTINATION PAGE (Private Internal Helper)
+// =============================================================================
 
-  const AppStoreDetailPage({
-    super.key,
+class _AppStoreDestinationPage extends StatefulWidget {
+  final String heroTag;
+  final WidgetBuilder headerBuilder;
+  final WidgetBuilder bodyBuilder;
+  final double expandedHeaderHeight;
+  final Duration contentEntranceDuration;
+  final Animation<double> reverseAnimation; // Added for the close bounce
+
+  const _AppStoreDestinationPage({
     required this.heroTag,
-    required this.data,
-    required this.content,
+    required this.headerBuilder,
+    required this.bodyBuilder,
+    required this.expandedHeaderHeight,
+    required this.contentEntranceDuration,
+    required this.reverseAnimation,
   });
 
   @override
-  State<AppStoreDetailPage> createState() => _AppStoreDetailPageState();
+  State<_AppStoreDestinationPage> createState() =>
+      _AppStoreDestinationPageState();
 }
 
-class _AppStoreDetailPageState extends State<AppStoreDetailPage> {
-  // Delay content rendering slightly to allow Hero to fly first
+class _AppStoreDestinationPageState extends State<_AppStoreDestinationPage> {
+  // Delay for body content visibility
   bool _showContent = false;
+
+  // Animation for the elastic effect on dismissal
+  late Animation<double> _scaleAnimation;
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 200), () {
+
+    // 1. Start body content visibility after the custom delay
+    Future.delayed(widget.contentEntranceDuration, () {
       if (mounted) setState(() => _showContent = true);
     });
+
+    // 2. Initialize the scale animation for the closing bounce
+    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.9).animate(
+      // Apply the spring/elastic curve to the *reverse* transition animation
+      CurvedAnimation(
+        parent: widget.reverseAnimation,
+        curve: Curves.elasticOut,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black, // Must match app background
-      body: CustomScrollView(
-        slivers: [
-          // The Header (Expands from the List Card)
-          SliverAppBar(
-            expandedHeight: 450.0,
-            automaticallyImplyLeading: false,
-            backgroundColor: Colors.transparent,
-            stretch: true,
-            flexibleSpace: FlexibleSpaceBar(
-              background: Stack(
-                children: [
-                  Hero(
-                    tag: widget.heroTag,
-                    createRectTween: (begin, end) =>
-                        MaterialRectCenterArcTween(begin: begin, end: end),
-                    child: _CardDesign(data: widget.data, isExpanded: true),
-                  ),
-                  // Close Button
-                  Positioned(
-                    top: 50,
-                    right: 20,
-                    child: GestureDetector(
-                      onTap: () => Navigator.pop(context),
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: const BoxDecoration(
-                          color: Colors.black45,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.close, color: Colors.white),
+    // Wrap the entire screen body in an AnimatedBuilder to handle the scale transform
+    return AnimatedBuilder(
+      animation: widget.reverseAnimation,
+      builder: (context, child) {
+        // Scale the entire page down slightly as the reverse animation begins,
+        // using the elastic curve for the bounce back effect.
+        return Transform.scale(scale: _scaleAnimation.value, child: child);
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              expandedHeight: widget.expandedHeaderHeight,
+              automaticallyImplyLeading: false,
+              backgroundColor: Colors.transparent,
+              stretch: true,
+              flexibleSpace: FlexibleSpaceBar(
+                background: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Hero(
+                      tag: widget.heroTag,
+                      createRectTween: (begin, end) =>
+                          MaterialRectCenterArcTween(begin: begin, end: end),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: widget.headerBuilder(context),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // The Content (Passed from parent)
-          if (_showContent)
-            SliverToBoxAdapter(
-              child: FadeTransition(
-                opacity: const AlwaysStoppedAnimation(1),
-                // You could add a separate animation controller here for the text
-                child: Container(
-                  color: Colors.black, // Ensure background is solid behind text
-                  padding: const EdgeInsets.all(20.0),
-                  child: widget.content,
+                    // Close Button
+                    Positioned(
+                      top: 50,
+                      right: 20,
+                      child: GestureDetector(
+                        onTap: () => Navigator.pop(context),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: const BoxDecoration(
+                            color: Colors.black45,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.close,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            )
-          else
-            const SliverToBoxAdapter(child: SizedBox(height: 500)),
-        ],
-      ),
-    );
-  }
-}
-
-// --- 3. INTERNAL CARD DESIGN (Shared UI) ---
-// This ensures the Card looks exactly the same in List and Detail views
-class _CardDesign extends StatelessWidget {
-  final CardData data;
-  final bool isExpanded;
-
-  const _CardDesign({required this.data, required this.isExpanded});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      type: MaterialType.transparency,
-      child: Container(
-        // In list view: fixed height. In detail view: fills SliverAppBar
-        height: isExpanded ? null : 400,
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: const Color(0xFF2A2A2A),
-          borderRadius: BorderRadius.circular(isExpanded ? 0 : 20),
-          image: DecorationImage(
-            image: NetworkImage(data.image),
-            fit: BoxFit.cover,
-          ),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black54,
-              blurRadius: 15,
-              offset: Offset(0, 8),
             ),
+
+            // The Body Content (Fades in after delay)
+            if (_showContent)
+              SliverToBoxAdapter(
+                // Use TweenAnimationBuilder to fade/slide the content in
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.0, end: 1.0),
+                  duration: const Duration(milliseconds: 400),
+                  curve: Curves.easeOut,
+                  builder: (context, value, child) {
+                    return Opacity(
+                      opacity: value,
+                      child: Transform.translate(
+                        offset: Offset(0, 50 * (1 - value)), // Slide up 50px
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: widget.bodyBuilder(context),
+                ),
+              )
+            else
+              const SliverToBoxAdapter(child: SizedBox(height: 1000)),
           ],
         ),
-        child: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Colors.black87],
-              stops: [0.6, 1.0],
-            ),
-          ),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                data.subtitle.toUpperCase(),
-                style: const TextStyle(
-                  color: Colors.grey,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                data.title,
-                style: TextStyle(
-                  color: data.titleColor,
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                  height: 1.1,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                data.description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white70, fontSize: 16),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
 }
 
-// --- 4. IMPLEMENTATION (Home Screen) ---
+// =============================================================================
+//  3. EXAMPLE USAGE
+// =============================================================================
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    // Define your data here
-    final List<CardData> cards = [
-      CardData(
-        title: "Synthwave \nHorizon",
-        subtitle: "New Release",
-        description: "Experience the retro-future aesthetic with these beats.",
-        image:
-            "https://images.unsplash.com/photo-1535905557558-afc4877a26fc?ixlib=rb-1.2.1&auto=format&fit=crop&w=800&q=80",
-      ),
-      CardData(
-        title: "Midnight \nJazz Club",
-        subtitle: "Curated Playlist",
-        description: "Smooth saxophone and deep bass for late nights.",
-        image:
-            "https://images.unsplash.com/photo-1511192336575-5a79af67a629?ixlib=rb-1.2.1&auto=format&fit=crop&w=800&q=80",
-      ),
-      CardData(
-        title: "Urban \nExploration",
-        subtitle: "Trending",
-        description: "The sound of the city. Concrete and rhythm.",
-        image:
-            "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?ixlib=rb-1.2.1&auto=format&fit=crop&w=800&q=80",
-      ),
-    ];
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Today',
-          style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-        ),
+        title: const Text("Today"),
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
-      body: ListView.builder(
-        itemCount: cards.length,
-        itemBuilder: (context, index) {
-          final card = cards[index];
-
-          return AppStoreCard(
-            key: ValueKey(index), // Good practice
-            heroTag: 'card_$index', // Unique tag for each card
-            data: card,
-            // Pass whatever complex content you want for the "Below the header" area
-            detailPageContent: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "More about ${card.title}",
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                const Text(
-                  "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. \n\nDuis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.",
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Colors.grey,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Container(
-                  height: 200,
-                  color: Colors.grey[900],
-                  child: const Center(
-                    child: Icon(Icons.music_video, color: Colors.white54),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                const Text(
-                  "Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam.",
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Colors.grey,
-                    height: 1.5,
-                  ),
-                ),
-                // Add more fake content to allow scrolling
-                const SizedBox(height: 300),
-              ],
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          // --- EXAMPLE 1: Standard Image Card with Default Delay ---
+          AppStoreTransitionCard(
+            heroTag: "card_1",
+            closedBuilder: (context) => const CustomCardDesign(
+              title: "Synthwave",
+              height: 400,
+              isRounded: true,
+              image:
+                  "https://images.unsplash.com/photo-1535905557558-afc4877a26fc?ixlib=rb-1.2.1&auto=format&fit=crop&w=800&q=80",
             ),
-          );
-        },
+            headerBuilder: (context) => const CustomCardDesign(
+              title: "Synthwave",
+              isRounded: false,
+              image:
+                  "https://images.unsplash.com/photo-1535905557558-afc4877a26fc?ixlib=rb-1.2.1&auto=format&fit=crop&w=800&q=80",
+            ),
+            bodyBuilder: (context) => const SampleContent(),
+          ),
+
+          const SizedBox(height: 20),
+
+          // --- EXAMPLE 2: Minimal Card with a QUICKER DELAY ---
+          AppStoreTransitionCard(
+            heroTag: "card_2",
+            expandedHeaderHeight: 300,
+            contentEntranceDuration: const Duration(
+              milliseconds: 150,
+            ), // Custom, faster delay
+
+            closedBuilder: (context) => Container(
+              height: 200,
+              decoration: BoxDecoration(
+                color: Colors.blueAccent,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              alignment: Alignment.center,
+              child: const Text(
+                "Minimal Card",
+                style: TextStyle(
+                  fontSize: 30,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+
+            headerBuilder: (context) => Container(
+              color: Colors.blueAccent,
+              alignment: Alignment.center,
+              child: const Text(
+                "Minimal Header",
+                style: TextStyle(
+                  fontSize: 40,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            bodyBuilder: (context) => const Padding(
+              padding: EdgeInsets.all(20.0),
+              child: Text(
+                "This card's body loads faster (150ms delay).",
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// --- Helper Widget for the Example (Your Design) ---
+class CustomCardDesign extends StatelessWidget {
+  final String title;
+  final String image;
+  final bool isRounded;
+  final double? height;
+
+  const CustomCardDesign({
+    super.key,
+    required this.title,
+    required this.image,
+    required this.isRounded,
+    this.height,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: const Color(0xFF2A2A2A),
+        borderRadius: BorderRadius.circular(isRounded ? 20 : 0),
+        image: DecorationImage(image: NetworkImage(image), fit: BoxFit.cover),
+      ),
+      child: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.transparent, Colors.black87],
+            stops: [0.6, 1.0],
+          ),
+        ),
+        padding: const EdgeInsets.all(20),
+        alignment: Alignment.bottomLeft,
+        child: Text(
+          title,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 32,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// --- Helper for Body Content ---
+class SampleContent extends StatelessWidget {
+  const SampleContent({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.black,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            "About this Album",
+            style: TextStyle(
+              color: Colors.grey,
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
+            style: TextStyle(color: Colors.white, fontSize: 16, height: 1.5),
+          ),
+          const SizedBox(height: 20),
+          ...List.generate(
+            10,
+            (index) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Text(
+                "${index + 1}",
+                style: const TextStyle(color: Colors.grey, fontSize: 16),
+              ),
+              title: Text(
+                "Track Title ${index + 1}",
+                style: const TextStyle(color: Colors.white),
+              ),
+              trailing: const Icon(Icons.more_horiz, color: Colors.grey),
+            ),
+          ),
+        ],
       ),
     );
   }

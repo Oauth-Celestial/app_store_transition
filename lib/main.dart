@@ -1,3 +1,4 @@
+import 'package:app_store_transition/app_store_transition/app_store_transition_card.dart';
 import 'package:flutter/material.dart';
 
 void main() {
@@ -21,221 +22,6 @@ class MyApp extends StatelessWidget {
   }
 }
 
-// =============================================================================
-//  1. THE REUSABLE TRANSITION WIDGET (Handles Hero and Navigation)
-// =============================================================================
-
-class AppStoreTransitionCard extends StatelessWidget {
-  final String heroTag;
-
-  /// The widget displayed in the list (Collapsed state)
-  final WidgetBuilder closedBuilder;
-
-  /// The widget displayed in the App Bar when opened (Expanded state)
-  final WidgetBuilder headerBuilder;
-
-  /// The content displayed below the header when opened
-  final WidgetBuilder bodyBuilder;
-
-  /// Height of the expanded header (default: 450)
-  final double expandedHeaderHeight;
-
-  /// The duration before the body content becomes visible after the Hero animation starts.
-  final Duration contentEntranceDuration;
-
-  const AppStoreTransitionCard({
-    super.key,
-    required this.heroTag,
-    required this.closedBuilder,
-    required this.headerBuilder,
-    required this.bodyBuilder,
-    this.expandedHeaderHeight = 450.0,
-    // New default duration for content entrance (200ms after Hero flight)
-    this.contentEntranceDuration = const Duration(milliseconds: 300),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.of(context).push(
-          PageRouteBuilder(
-            opaque: false,
-            transitionDuration: const Duration(milliseconds: 700),
-            // Increased duration for the reverse animation to accommodate the elastic bounce
-            reverseTransitionDuration: const Duration(milliseconds: 1000),
-            pageBuilder: (context, animation, secondaryAnimation) {
-              return FadeTransition(
-                opacity: animation,
-                child: _AppStoreDestinationPage(
-                  heroTag: heroTag,
-                  headerBuilder: headerBuilder,
-                  bodyBuilder: bodyBuilder,
-                  expandedHeaderHeight: expandedHeaderHeight,
-                  contentEntranceDuration: contentEntranceDuration,
-                  // Pass the reverse animation for the elastic effect
-                  reverseAnimation: secondaryAnimation,
-                ),
-              );
-            },
-          ),
-        );
-      },
-      child: Hero(
-        tag: heroTag,
-        createRectTween: (begin, end) =>
-            MaterialRectCenterArcTween(begin: begin, end: end),
-        child: Material(
-          type: MaterialType.transparency,
-          child: closedBuilder(context),
-        ),
-      ),
-    );
-  }
-}
-
-// =============================================================================
-//  2. THE DESTINATION PAGE (Private Internal Helper)
-// =============================================================================
-
-class _AppStoreDestinationPage extends StatefulWidget {
-  final String heroTag;
-  final WidgetBuilder headerBuilder;
-  final WidgetBuilder bodyBuilder;
-  final double expandedHeaderHeight;
-  final Duration contentEntranceDuration;
-  final Animation<double> reverseAnimation; // Added for the close bounce
-
-  const _AppStoreDestinationPage({
-    required this.heroTag,
-    required this.headerBuilder,
-    required this.bodyBuilder,
-    required this.expandedHeaderHeight,
-    required this.contentEntranceDuration,
-    required this.reverseAnimation,
-  });
-
-  @override
-  State<_AppStoreDestinationPage> createState() =>
-      _AppStoreDestinationPageState();
-}
-
-class _AppStoreDestinationPageState extends State<_AppStoreDestinationPage> {
-  // Delay for body content visibility
-  bool _showContent = false;
-
-  // Animation for the elastic effect on dismissal
-  late Animation<double> _scaleAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-
-    // 1. Start body content visibility after the custom delay
-    Future.delayed(widget.contentEntranceDuration, () {
-      if (mounted) setState(() => _showContent = true);
-    });
-
-    // 2. Initialize the scale animation for the closing bounce
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.9).animate(
-      // Apply the spring/elastic curve to the *reverse* transition animation
-      CurvedAnimation(
-        parent: widget.reverseAnimation,
-        curve: Curves.elasticOut,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Wrap the entire screen body in an AnimatedBuilder to handle the scale transform
-    return AnimatedBuilder(
-      animation: widget.reverseAnimation,
-      builder: (context, child) {
-        // Scale the entire page down slightly as the reverse animation begins,
-        // using the elastic curve for the bounce back effect.
-        return Transform.scale(scale: _scaleAnimation.value, child: child);
-      },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: CustomScrollView(
-          slivers: [
-            SliverAppBar(
-              expandedHeight: widget.expandedHeaderHeight,
-              automaticallyImplyLeading: false,
-              backgroundColor: Colors.transparent,
-              stretch: true,
-              flexibleSpace: FlexibleSpaceBar(
-                background: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Hero(
-                      tag: widget.heroTag,
-                      createRectTween: (begin, end) =>
-                          MaterialRectCenterArcTween(begin: begin, end: end),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: widget.headerBuilder(context),
-                      ),
-                    ),
-                    // Close Button
-                    Positioned(
-                      top: 50,
-                      right: 20,
-                      child: GestureDetector(
-                        onTap: () => Navigator.pop(context),
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: const BoxDecoration(
-                            color: Colors.black45,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.close,
-                            color: Colors.white,
-                            size: 24,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // The Body Content (Fades in after delay)
-            if (_showContent)
-              SliverToBoxAdapter(
-                // Use TweenAnimationBuilder to fade/slide the content in
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0.0, end: 1.0),
-                  duration: const Duration(milliseconds: 400),
-                  curve: Curves.easeOut,
-                  builder: (context, value, child) {
-                    return Opacity(
-                      opacity: value,
-                      child: Transform.translate(
-                        offset: Offset(0, 50 * (1 - value)), // Slide up 50px
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: widget.bodyBuilder(context),
-                ),
-              )
-            else
-              const SliverToBoxAdapter(child: SizedBox(height: 1000)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// =============================================================================
-//  3. EXAMPLE USAGE
-// =============================================================================
-
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
@@ -248,20 +34,42 @@ class HomeScreen extends StatelessWidget {
         elevation: 0,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(10),
         children: [
-          // --- EXAMPLE 1: Standard Image Card with Default Delay ---
+          // --- EXAMPLE 1: Standard Image Card with Custom titleWidget ---
           AppStoreTransitionCard(
             heroTag: "card_1",
             closedBuilder: (context) => const CustomCardDesign(
-              title: "Synthwave",
+              // Using the new titleWidget to display a custom layout
+              titleWidget: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    "Synthwave Journey",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
               height: 400,
               isRounded: true,
               image:
                   "https://images.unsplash.com/photo-1535905557558-afc4877a26fc?ixlib=rb-1.2.1&auto=format&fit=crop&w=800&q=80",
             ),
             headerBuilder: (context) => const CustomCardDesign(
-              title: "Synthwave",
+              // Using a simpler titleWidget for the header
+              titleWidget: Text(
+                "Synthwave Journey",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 32,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               isRounded: false,
               image:
                   "https://images.unsplash.com/photo-1535905557558-afc4877a26fc?ixlib=rb-1.2.1&auto=format&fit=crop&w=800&q=80",
@@ -271,7 +79,7 @@ class HomeScreen extends StatelessWidget {
 
           const SizedBox(height: 20),
 
-          // --- EXAMPLE 2: Minimal Card with a QUICKER DELAY ---
+          // --- EXAMPLE 2: Minimal Card (reverted to original for simple text) ---
           AppStoreTransitionCard(
             heroTag: "card_2",
             expandedHeaderHeight: 300,
@@ -316,29 +124,84 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
           ),
+
+          SizedBox(height: 10),
+
+          AppStoreTransitionCard(
+            heroTag: "my-card",
+            closedBuilder: (context) {
+              return Container(
+                alignment: Alignment.center,
+                height: 300,
+                color: Colors.green,
+                child: Text("Testing Card"),
+              );
+            },
+            headerBuilder: (context) {
+              return Container(
+                alignment: Alignment.center,
+                height: 300,
+                color: Colors.green,
+                child: Text("Testing Card"),
+              );
+            },
+            bodyBuilder: (context) {
+              return Column(
+                children: [
+                  ListView.builder(
+                    shrinkWrap: true,
+                    physics: NeverScrollableScrollPhysics(),
+                    itemBuilder: (context, index) {
+                      return Container(height: 50, color: Colors.red);
+                    },
+                  ),
+                ],
+              );
+            },
+            expandedHeaderHeight: 200,
+          ),
         ],
       ),
     );
   }
 }
 
-// --- Helper Widget for the Example (Your Design) ---
 class CustomCardDesign extends StatelessWidget {
-  final String title;
+  // New: A widget to display, which is optional
+  final Widget? titleWidget;
+  // Kept: An optional String for simple text titles (for backward compatibility)
+  final String? titleText;
   final String image;
   final bool isRounded;
   final double? height;
 
   const CustomCardDesign({
     super.key,
-    required this.title,
+    this.titleWidget, // Accept the custom widget
+    this.titleText, // Accept the simple text
     required this.image,
     required this.isRounded,
     this.height,
-  });
+  }) : assert(
+         titleWidget != null || titleText != null,
+         'Either titleWidget or titleText must be provided.',
+       );
 
   @override
   Widget build(BuildContext context) {
+    // Determine the content to display at the bottom left
+    final Widget content =
+        titleWidget ??
+        Text(
+          // Use titleText if titleWidget is null
+          titleText!,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 32,
+            fontWeight: FontWeight.bold,
+          ),
+        );
+
     return Container(
       height: height,
       width: double.infinity,
@@ -358,20 +221,12 @@ class CustomCardDesign extends StatelessWidget {
         ),
         padding: const EdgeInsets.all(20),
         alignment: Alignment.bottomLeft,
-        child: Text(
-          title,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 32,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        child: content, // Use the determined 'content' widget
       ),
     );
   }
 }
 
-// --- Helper for Body Content ---
 class SampleContent extends StatelessWidget {
   const SampleContent({super.key});
 
